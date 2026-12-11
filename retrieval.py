@@ -6,7 +6,7 @@ from pinecone import Hit, Pinecone
 
 
 def search_similar_chunks(query_text: str, top_k: int = 3) -> list[Hit]:
-    """Return the top matching chunks for a query from the case-law index."""
+    """Return the top matching chunks from the fintech support index."""
     if not query_text.strip():
         raise ValueError("query_text must not be empty.")
     if top_k < 1:
@@ -18,12 +18,12 @@ def search_similar_chunks(query_text: str, top_k: int = 3) -> list[Hit]:
         raise ValueError("PINECONE_API_KEY must be set to search the vector store.")
 
     pinecone = Pinecone(api_key=api_key)
-    index = pinecone.Index("case-law-index")
+    index = pinecone.Index("fintech-support-index")
     response = index.search(
-        namespace="case-law",
+        namespace="fintech-support",
         top_k=top_k,
         inputs={"text": query_text},
-        fields=["chunk_text"],
+        fields=["chunk_text", "source", "page"],
     )
     return response.result.hits
 
@@ -33,14 +33,22 @@ def _format_hits_for_prompt(hits: list[Hit]) -> str:
     blocks: list[str] = []
     for idx, hit in enumerate(hits, start=1):
         fields = hit.get("fields", {}) if isinstance(hit, dict) else getattr(hit, "fields", {}) or {}
-        hit_id = hit.get("_id", f"chunk_{idx}") if isinstance(hit, dict) else getattr(hit, "_id", f"chunk_{idx}")
         chunk_text = fields.get("chunk_text", "").strip()
         if chunk_text:
-            blocks.append(f"[Source {idx} | ID: {hit_id}]\n{chunk_text}")
+            source = fields.get("source", "Unknown source")
+            page = fields.get("page")
+            source_label = f"{source}"
+            if page is not None:
+                if isinstance(page, float) and page.is_integer():
+                    page = int(page)
+                elif isinstance(page, str) and page.endswith(".0"):
+                    page = page[:-2]
+                source_label += f" | page {page}"
+            blocks.append(f"[Source {idx} | {source_label}]\n{chunk_text}")
     return "\n\n".join(blocks)
 
-def answer_case_law_question(question: str, top_k: int = 3) -> str:
-    """Retrieve case-law chunks from Pinecone and generate a grounded answer via Gemini."""
+def answer_fintech_support_question(question: str, top_k: int = 3) -> str:
+    """Retrieve fintech support chunks from Pinecone and generate a grounded answer via Gemini."""
     load_dotenv()
     gemini_key = os.getenv("GEMINI_API_KEY")
     if not gemini_key:
@@ -55,9 +63,10 @@ def answer_case_law_question(question: str, top_k: int = 3) -> str:
     client = genai.Client(api_key=gemini_key)
 
     system_instruction = (
-        "You are a legal research assistant. Answer ONLY using the provided SOURCES. "
-        "Cite every claim using [Source X] matching the provided source blocks. "
-        "Do not use outside legal knowledge, assume missing facts, or invent citations. "
+        "You are a fintech support and compliance Q&A assistant. Answer ONLY using the provided SOURCES. "
+        "Use clear, concise support guidance. Do not include [Source X] for example [Source 2], source filenames, page numbers, or any citation labels in your answer. "
+        "Do not provide regulatory advice beyond the sources, assume missing facts, or invent citations. "
+        "Clearly distinguish policy requirements from general support guidance, and flag any unclear or missing compliance details. "
         "If the SOURCES do not contain enough information to answer, reply exactly: "
         "'Insufficient evidence in indexed sources to answer this question.'"
     )
@@ -70,17 +79,11 @@ QUESTION:
 """
 
     response = client.models.generate_content(
-        model="gemini-3.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
             temperature=0.0,
         ),
     )
-    print("HELLO WORLD")
     return (response.text or "").strip()
-
-
-if __name__ == "__main__":
-    sample_q = "What is the case name, appellate case number, and date of this decision?"
-    print(answer_case_law_question(sample_q, top_k=3))
