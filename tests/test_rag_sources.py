@@ -197,10 +197,10 @@ class QuestionEndpointTests(unittest.TestCase):
         ):
             response = server.question_stream_handler(server.promptSchema(prompt="Question"))
 
-        async def read_body():
-            return b"".join([part async for part in response.body_iterator])
+            async def read_body():
+                return b"".join([part async for part in response.body_iterator])
 
-        body = asyncio.run(read_body()).decode("utf-8")
+            body = asyncio.run(read_body()).decode("utf-8")
         self.assertEqual(response.media_type, "text/event-stream")
         self.assertIn('data: {"type": "token", "text": "Hello "}\n\n', body)
         self.assertIn('data: {"type": "done", "sources": []}\n\n', body)

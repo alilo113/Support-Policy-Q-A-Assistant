@@ -1,4 +1,4 @@
-import { suggestedQuestions } from "../data/prompts";
+import { suggestedQuestions } from "../prompts";
 
 type WelcomePanelProps = {
   onSelectQuestion: (question: string) => void;
